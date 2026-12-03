@@ -37,3 +37,15 @@ examples/.build/example_bank/qa/report.json               # 自检结果
 ```
 
 且退出码为 1（`echo $?` 应为 `1`）。
+
+## 关于公式编号 `(2.1)`
+
+样例**没有配公式表**，所以解析里没有 `套 (2.1)` 这类编号引用。真实使用时（老师给了公式表、
+或你自己用 lecture-kp-notes 做了公式表），按 `references/authoring-guide.md` 第 5 节加编号，
+再用构建器校验：
+
+```bash
+python3 scripts/build_cards.py 你的例题集.md --check-formulas 公式表/L02_xxx.md
+```
+
+构建器会查两种错：引用了公式表里不存在的编号、用了公式却没标编号。
