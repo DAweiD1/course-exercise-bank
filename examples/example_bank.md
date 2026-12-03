@@ -20,6 +20,13 @@ A 182-day Treasury bill with face value \$100 is quoted at \$97.477.
 (b) What semi-annually compounded annualised rate $r_{2}(t,T)$ does this price imply?
 (c) What continuously compounded rate $r(t,T)$ does it imply?
 
+**译文**
+
+一张 182 天到期、面值 100 美元的国库券报价为 97.477 美元。
+(a) 它的折现因子 $Z(t,T)$ 是多少？
+(b) 这个价格隐含的半年复利年化利率 $r_{2}(t,T)$ 是多少？
+(c) 它隐含的连续复利利率 $r(t,T)$ 又是多少？
+
 **题意**
 
 已知零息国库券的价格，先换成折现因子，再把同一个折现因子换算成半年复利与连续复利两种年化口径。
@@ -66,6 +73,12 @@ A 6-month zero-coupon bond with face value \$100 trades at \$98.50. A 1-year bon
 (payable semi-annually) and face value \$100 trades at \$99.00.
 Compute the discount factors $Z(t,T_{1})$ and $Z(t,T_{2})$, and the 1-year semi-annually
 compounded rate $r_{2}(t,T_{2})$.
+
+**译文**
+
+一只面值 100 美元、6 个月到期的零息债券成交价为 98.50 美元。另有一只面值 100 美元、
+票息率 4%（每半年付息一次）、1 年期的债券，成交价为 99.00 美元。
+求折现因子 $Z(t,T_{1})$ 与 $Z(t,T_{2})$，以及 1 年期半年复利年化利率 $r_{2}(t,T_{2})$。
 
 **题意**
 
@@ -119,6 +132,13 @@ A 3-year bond pays a 5% annual coupon and has face value \$100. Its yield to mat
 (a) Compute its Macaulay duration.
 (b) Use duration to estimate the percentage price change for a 10 basis point rise in yield.
 (c) Reprice the bond at the new yield and explain the difference from the estimate.
+
+**译文**
+
+一只 3 年期债券每年付息一次、票息率 5%、面值 100 美元，其到期收益率为 5%。
+(a) 求它的麦考利久期。
+(b) 用久期估计收益率上行 10 个基点时的价格变动百分比。
+(c) 按新的收益率重新给债券定价，并解释与估计值之间差异的来源。
 
 **题意**
 

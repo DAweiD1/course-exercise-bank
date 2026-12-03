@@ -189,6 +189,9 @@ MEASURE_JS = r"""
                      h: Math.round(r.height * MM * 10) / 10,
                      title: (box.querySelector('.box-h') || {}).textContent || '' });
   });
+  // 首页标题块高度：第一张卡片与它同页，可用高度要扣掉
+  const dh = document.querySelector('.doc-head');
+  res.headH = Math.round(((dh ? dh.getBoundingClientRect().height : 0)) * MM * 10) / 10;
 
   // 公式是否超出自己的公式栏
   document.querySelectorAll('.eq-body').forEach((b) => {
@@ -567,11 +570,16 @@ def run_qa(pdf_path, measure, qa_dir, margins, titles, content_h, keep_png=True)
 
     per_card, card_detail = check_one_per_card(pdf_path, titles, margins)
 
-    # 单题超长：渲染高度超过版心可用高度
+    # 单题超长：卡片渲染高度超过可用高度。
+    # 卡片只有 margin-top（CARD_MARGIN_MM/2），且第一张与首页标题块同页，可用高度要扣掉标题块。
+    card_margin = CARD_MARGIN_MM / 2.0
+    head_h = (measure or {}).get("headH", 0) or 0
     too_long = []
     for c in (measure or {}).get("cards", []):
-        if c["h"] > content_h - CARD_MARGIN_MM:
-            too_long.append({"i": c["i"], "h": c["h"], "title": c["title"]})
+        avail = content_h - card_margin - (head_h if c["i"] == 1 else 0)
+        if c["h"] > avail + 0.5:
+            too_long.append({"i": c["i"], "h": c["h"], "avail": round(avail, 1),
+                             "title": c["title"]})
 
     bad_size = [p["n"] for p in pages
                 if abs(p["w_mm"] - A4_W_MM) > 0.6 or abs(p["h_mm"] - A4_H_MM) > 0.6]
@@ -617,9 +625,9 @@ def print_report(out_pdf, measure, qa):
     if qa["bad_size"]:
         print("✗ 页面尺寸不是 A4：第 %s 页" % qa["bad_size"])
     for tl in qa.get("too_long") or []:
-        print("✗ 「%s」超过一页（约 %.0f mm，可用 %.0f mm）：先删冗余句，不要缩字号"
-              % (tl["title"], tl["h"], A4_H_MM - MARGINS[DENSITY]["top"]
-                 - MARGINS[DENSITY]["bottom"] - CARD_MARGIN_MM))
+        hint = "（首页还要让位给标题块）" if tl["i"] == 1 else ""
+        print("✗ 「%s」超过一页%s：约 %.0f mm，可用 %.0f mm，要砍掉约 %.0f mm —— 先删冗余句，不要缩字号"
+              % (tl["title"], hint, tl["h"], tl["avail"], max(0, tl["h"] - tl["avail"])))
     for pb in qa["one_per_page"]["problems"]:
         print("✗ %s" % pb)
     if qa["ok"]:
