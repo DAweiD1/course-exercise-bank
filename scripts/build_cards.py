@@ -267,6 +267,100 @@ def collect_formula_sheet(path):
     return out
 
 
+def numbered_formulas(path):
+    """公式表按出现顺序编号，返回 [(编号字符串, 归一化 TeX), …]。
+
+    编号规则与 lecture-kp-notes 的构建器一致：只有带说明（或 id）的公式才编号，
+    章号取自公式表 frontmatter 的 lecture，例如 lecture: 2 → `(2.1)`、`(2.2)`……
+    """
+    text = pathlib.Path(path).expanduser().read_text(encoding="utf-8")
+    meta, body = mdrender.split_frontmatter(text)
+    chapter = ((meta.get("lecture") or "").strip())
+    chapter = chapter if re.fullmatch(r"\d+", chapter) else ""
+    out, k = [], 0
+    for b in mdrender.parse_blocks(body.split("\n")):
+        if b["k"] == "eq" and (b.get("cap") or b.get("id")):
+            k += 1
+            num = ("(%s.%d)" % (chapter, k)) if chapter else ("(%d)" % k)
+            out.append((num, norm_tex(b["tex"])))
+    return out
+
+
+CITE_RE = re.compile(r"\((\d+\.\d+)\)")
+
+
+def card_texts(blocks):
+    """每张卡片的全部文字：[(标题, 拼起来的正文文本), …]，用于找「套 (2.N)」引用。"""
+    out = []
+    for b in blocks:
+        if b["k"] != "box" or b["type"] != "card":
+            continue
+        buf = [b["title"] or ""]
+
+        def walk(bs):
+            for x in bs:
+                if x["k"] in ("p", "h2", "h3"):
+                    buf.append(x.get("text") or "")
+                elif x["k"] in ("ul", "ol"):
+                    buf.extend(x.get("items") or [])
+                elif x["k"] == "table":
+                    for row in x["rows"]:
+                        buf.extend(row)
+                elif x["k"] == "eq":
+                    buf.append(x.get("cap") or "")
+                elif x["k"] == "box":
+                    buf.append(x.get("title") or "")
+                    walk(x["blocks"])
+
+        walk(b["blocks"])
+        out.append((b["title"] or "", " ".join(buf)))
+    return out
+
+
+def sheet_chapter(path):
+    """公式表 frontmatter 里的章号（字符串），没有就返回空串。"""
+    text = pathlib.Path(path).expanduser().read_text(encoding="utf-8")
+    meta, _body = mdrender.split_frontmatter(text)
+    ch = ((meta.get("lecture") or "").strip())
+    return ch if re.fullmatch(r"\d+", ch) else ""
+
+
+def check_cheatsheet_refs(blocks, sheet_path):
+    """校验「卡片里引用的公式编号」与「公式表实际编号」对得上。
+
+    规则：有公式表的科目，解析里每用一条公式都要标 `(章.序号)`。
+    编号正则按公式表的章号限定（章号 2 时只认 `(2.N)`），
+    免得把 $r_{2}(0.5)$ 这类普通括号数字误当成公式编号。
+    返回 (问题列表, 公式表条数/编号条数)。只报警告，不阻断。
+    """
+    numbered = numbered_formulas(sheet_path)
+    if not numbered:
+        return [], 0, 0
+    valid = {num for num, _ in numbered}
+    by_tex = [(num, tex) for num, tex in numbered]
+    chapter = sheet_chapter(sheet_path)
+    cite_re = (re.compile(r"\(%s\.(\d+)\)" % chapter) if chapter else CITE_RE)
+    problems = []
+
+    cards = {t: txt for t, txt in card_texts(blocks)}
+
+    for title, tex in card_formulas(blocks):
+        text = cards.get(title, "")
+        cited = set("(" + (chapter + "." if chapter else "") + m + ")" for m in cite_re.findall(text))
+        bad = cited - valid
+        if bad:
+            problems.append("「%s」引用了公式表里不存在的编号：%s" % (title, "、".join(sorted(bad))))
+        nums = set()
+        for seg in formula_segments(tex) or [norm_tex(tex)]:
+            for num, stex in by_tex:
+                if seg in stex:
+                    nums.add(num)
+        if nums and not (nums & cited):
+            problems.append("「%s」的公式对应公式表 %s，但卡片里没标这个编号"
+                            % (title, "、".join(sorted(nums))))
+    return problems, len(collect_formula_sheet(sheet_path)), len(numbered)
+
+
 def formula_segments(tex):
     """把一条公式按 `\\qquad` 拆成若干段。
 
@@ -346,8 +440,10 @@ def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False
         for title, seg in bad:
             warnings.append("公式与公式表不一致：「%s」的这段公式在 %s 里找不到出处：%s"
                             % (title, pathlib.Path(formula_sheet).name, seg[:70]))
-        print("· 公式表  %s（%d 条公式）· 卡片引用 %d 条 · 不一致 %d 段"
-              % (pathlib.Path(formula_sheet).name, n_sheet, n_card, len(bad)))
+        ref_problems, _n_all, n_numbered = check_cheatsheet_refs(blocks, formula_sheet)
+        warnings.extend(ref_problems)
+        print("· 公式表  %s（%d 条公式，已编号 %d 条）· 卡片引用 %d 条 · 不一致 %d 段"
+              % (pathlib.Path(formula_sheet).name, n_sheet, n_numbered, n_card, len(bad)))
 
     html_doc, stats = mdrender.build_html(
         meta, blocks, css_for(), katexkit.head_snippets(),
