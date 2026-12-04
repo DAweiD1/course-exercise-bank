@@ -3,9 +3,9 @@
 `example_bank.md` 是 **3 道自拟题**（不是任何真实课程的题目），用来演示：
 
 - 一题一张 `:::card`、每题单独一页；
-- 卡片内的标签行：原题 / 译文 / 题意 / 解析 / 答案（v0.4 起没有「公式」区）；
+- 卡片内的标签行：原题 / 译文 / 解析 / 答案（没有「题意」段，也没有「公式」区）；
 - 每个 `套 (2.x)` 步骤都先摆公式表原式、再代数字（原式框 → 代入框）；
-- 一题只走一条解法路径；文末 `## !索引` 索引页。
+- 一题只走一条解法路径；默认不出索引页。
 
 课程号用占位的 `FIN 101` / `示例课程`。
 
@@ -18,7 +18,7 @@ python3 scripts/build_cards.py examples/example_bank.md
 产物：
 
 ```
-examples/out/FIN101_L02_现值、自助法与久期_例题集.pdf     # 4 页：3 题 + 索引
+examples/out/FIN101_L02_现值、自助法与久期_例题集.pdf     # 3 页：3 题
 examples/.build/example_bank/preview.html                 # 单文件离线 HTML
 examples/.build/example_bank/qa/page-01.png …             # 逐页位图
 examples/.build/example_bank/qa/report.json               # 自检结果
