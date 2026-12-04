@@ -413,6 +413,38 @@ def token_of(title):
     return re.sub(r"\s+", "", title)[:10]
 
 
+# --------------------------------------------------- v0.4 步骤公式检查
+STEP_RE = re.compile(r"\*\*(?:\([a-z0-9]+\)\s*)?套\s*\(\d+\.\d+\)")
+
+
+def check_step_blocks(blocks):
+    """v0.4 约定：每个「套 (2.x)」步骤后面必须紧跟一个独立公式框（公式表原式）。
+
+    只查「公式有没有摆出来」；原式与公式表是否逐字一致仍需人工保证——解题处的框
+    通常还带着代入数字，没法整体拿去和公式表比对。
+    顺带提示 v0.4 起废弃的「公式」区（公式只写在解题处）。
+    """
+    out = []
+    for b in blocks:
+        if b["k"] != "box" or b["type"] != "card":
+            continue
+        title = b["title"] or "(未命名)"
+        inner = b["blocks"]
+        old_formula_section = False
+        for i, x in enumerate(inner):
+            if x["k"] == "p" and mdrender.LABEL_RE.match(x["text"] or ""):
+                if (x["text"] or "").strip("*").strip() == "公式":
+                    old_formula_section = True
+            if x["k"] == "p" and STEP_RE.search(x["text"] or ""):
+                nxt = inner[i + 1] if i + 1 < len(inner) else None
+                if not nxt or nxt["k"] != "eq":
+                    out.append("「%s」的「套 (x.y)」步骤后面没有独立公式框："
+                               "先把公式表原式（纯符号）放进 $$ … $$，再代数字" % title)
+        if old_formula_section:
+            out.append("「%s」还有「公式」区：v0.4 起公式只写在解题处，删掉这一段" % title)
+    return out
+
+
 # ------------------------------------------------------------------ 构建
 def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False,
           keep_qa=True, formula_sheet=None):
@@ -429,6 +461,7 @@ def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False
 
     errors = []
     warnings = mdrender.lint(blocks)
+    warnings += check_step_blocks(blocks)
 
     # 卡片标题不要写公式：标题会被拿去和 PDF 文字比对，公式会把文字层打散
     for t in titles:
