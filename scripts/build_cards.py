@@ -17,7 +17,8 @@
 
 版式：每道题一张卡片（:::card），**除第一题外，每张卡片从新页开始**。
 自检项：公式渲染错误、公式/表格横向溢出、页面尺寸、空白页、未闭合的 $、
-未定义的公式引用、**一题一页**（每题恰好占一页、顺序正确）、单题超长、公式与公式表不一致。
+未定义的公式引用、**一题一页**（每题恰好占一页、顺序正确）、单题超长、公式与公式表不一致、
+**译文与原题逐块对齐**（段→段、条目→条目、公式框→公式框、表格→表格）。
 任一致命项失败 → 退出码 1（此时不要交付）。
 """
 import argparse
@@ -445,6 +446,86 @@ def check_step_blocks(blocks):
     return out
 
 
+# ------------------------------------------------------ 译文块结构（v0.6）
+NOTE_PARA_RE = re.compile(r"^（原文")
+# 只有这几个标签行才算「段落开关」；解析里偶尔出现的加粗小标题（**第一步：…**）不算
+CARD_LABELS = {"原题", "译文", "解析", "答案", "题意", "公式"}
+
+
+def _split_label_sections(card_blocks):
+    """把一张卡片按标签行（**原题** / **译文** / …）切成若干段，返回 {标签: [块]}。
+
+    第一个标签行之前的内容（出处小字）不算任何一段。
+    """
+    sections = {}
+    cur = None
+    for b in card_blocks:
+        if b["k"] == "p" and mdrender.LABEL_RE.match((b["text"] or "").strip()):
+            name = (b["text"] or "").strip().strip("*").strip()
+            if name in CARD_LABELS:
+                cur = name
+                sections.setdefault(cur, [])
+                continue
+        if cur is not None:
+            sections[cur].append(b)
+    return sections
+
+
+def _block_shape(sec):
+    """一段正文的块序列：段 / 公式框 / N 条 / 表M行。
+
+    「（原文…）」开头的独立段落是写给译者的排版、笔误校注，原题里有就够了，
+    译文不必复制一遍，所以两侧都不计数。
+    """
+    shape = []
+    for b in sec:
+        k = b["k"]
+        if k == "p":
+            if NOTE_PARA_RE.match((b["text"] or "").strip()):
+                continue
+            shape.append("段")
+        elif k == "eq":
+            shape.append("公式框")
+        elif k in ("ul", "ol"):
+            shape.append("%d 条" % len(b.get("items") or []))
+        elif k == "table":
+            shape.append("表%d行" % len(b.get("rows") or []))
+    return shape
+
+
+def check_translation_parity(blocks):
+    """v0.6 硬规则：译文必须与原题**逐块对齐**。
+
+    构建器把同一段落里的连续几行连成一段（源文件里的软换行会被吞掉），所以
+    「原题一句话一行 / 一个项目符号一条」的结构，译文必须原样保留：
+
+        原题：段 → 3 条 → 公式框 → 段
+        译文：段 → 3 条 → 公式框 → 段
+
+    否则读者看到的译文就是一整坨文字，和原文对不上。这里逐块比对，报出不一致的卡片。
+    """
+    out = []
+    for b in blocks:
+        if b["k"] != "box" or b.get("type") != "card":
+            continue
+        title = b.get("title") or "(未命名)"
+        secs = _split_label_sections(b["blocks"])
+        q, a = secs.get("原题"), secs.get("译文")
+        if q is None:
+            out.append("「%s」没有「**原题**」段" % title)
+            continue
+        if a is None:
+            out.append("「%s」没有「**译文**」段" % title)
+            continue
+        sq, sa = _block_shape(q), _block_shape(a)
+        if sq != sa:
+            out.append("「%s」译文与原题块结构不一致：原题 %s ／ 译文 %s"
+                       % (title,
+                          " → ".join(sq) or "（空）",
+                          " → ".join(sa) or "（空）"))
+    return out
+
+
 # ------------------------------------------------------------------ 构建
 def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False,
           keep_qa=True, formula_sheet=None):
@@ -462,6 +543,7 @@ def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False
     errors = []
     warnings = mdrender.lint(blocks)
     warnings += check_step_blocks(blocks)
+    parity = check_translation_parity(blocks)
 
     # 卡片标题不要写公式：标题会被拿去和 PDF 文字比对，公式会把文字层打散
     for t in titles:
@@ -498,7 +580,12 @@ def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False
     print("· HTML    %s（%.0f KB，单文件离线）" % (html_path, len(html_doc) / 1024))
 
     if html_only:
-        return 0 if not errors else 1
+        if parity:
+            print("✗ 译文结构与原题不一致 %d 张卡片：" % len(parity), file=sys.stderr)
+            for x in parity:
+                print("  · %s" % x, file=sys.stderr)
+            print("  译文要按原题的段/条目/公式框/表格逐块对应", file=sys.stderr)
+        return 0 if (not errors and not parity) else 1
 
     if out_path is None:
         out_path = default_out_path(meta, src, out_dir)
@@ -510,6 +597,12 @@ def build(src_path, out_path=None, out_dir=None, html_only=False, open_pdf=False
     content_h = A4_H_MM - margins["top"] - margins["bottom"]
     qa = run_qa(out_pdf, measure, build_dir / "qa", margins, titles, content_h,
                 keep_png=keep_qa)
+    qa["translation_parity"] = parity
+    if parity:
+        qa["ok"] = False
+    # 把译文检查结果也写进 report.json，返工时能直接看
+    (build_dir / "qa" / "report.json").write_text(
+        json.dumps(qa, ensure_ascii=False, indent=2), encoding="utf-8")
     print_report(out_pdf, measure, qa)
     if open_pdf:
         import subprocess
@@ -759,6 +852,11 @@ def print_report(out_pdf, measure, qa):
               % (tl["title"], hint, tl["h"], tl["avail"], max(0, tl["h"] - tl["avail"])))
     for pb in qa["one_per_page"]["problems"]:
         print("✗ %s" % pb)
+    for x in qa.get("translation_parity") or []:
+        print("✗ 译文结构与原题不一致：%s" % x)
+    if qa.get("translation_parity"):
+        print("  ↳ 改法：原题一段译一段、原题几条译几条、原题有公式框/表格译文就在同一位置"
+              "放一个（公式 TeX 照抄原题）；「（原文…）」校注段只在原题里留一份")
     if qa["ok"]:
         print("✓ 自检通过：一题一页、公式已排版；逐页位图在 qa/ 目录，请人工再看一遍")
     else:
